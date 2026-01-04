@@ -1,0 +1,411 @@
+<!DOCTYPE html>
+<html lang="id">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Smart Waste IoT (HiveMQ)</title>
+
+    <script src="https://cdn.tailwindcss.com"></script>
+
+    <script src="https://unpkg.com/lucide@latest"></script>
+
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/paho-mqtt/1.0.1/mqttws31.min.js" type="text/javascript"></script>
+
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600;700;900&display=swap');
+
+        body {
+            font-family: 'Inter', sans-serif;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        .custom-scrollbar::-webkit-scrollbar {
+            width: 4px;
+        }
+
+        .custom-scrollbar::-webkit-scrollbar-track {
+            background: #f1f1f1;
+        }
+
+        .custom-scrollbar::-webkit-scrollbar-thumb {
+            background: #d1d5db;
+            border-radius: 4px;
+        }
+
+        @keyframes wave {
+            0%, 100% { transform: translateY(0); }
+            50% { transform: translateY(-5px); }
+        }
+
+        .animate-wave { animation: wave 3s ease-in-out infinite; }
+        .fade-in { animation: fadeIn 0.3s ease-out forwards; }
+
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(10px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+
+        .toast {
+            visibility: hidden;
+            min-width: 250px;
+            background-color: #333;
+            color: #fff;
+            text-align: center;
+            border-radius: 8px;
+            padding: 16px;
+            position: fixed;
+            z-index: 100;
+            left: 50%;
+            bottom: 30px;
+            transform: translateX(-50%);
+            font-size: 14px;
+            opacity: 0;
+            transition: opacity 0.3s, bottom 0.3s;
+        }
+
+        .toast.show { visibility: visible; opacity: 1; bottom: 50px; }
+    </style>
+</head>
+
+<body class="bg-gray-100 text-gray-800 font-sans flex justify-center min-h-screen">
+
+    <div class="w-full max-w-md bg-white h-screen shadow-2xl relative flex flex-col overflow-hidden">
+
+        <header class="px-6 py-4 flex justify-between items-center bg-white z-20 border-b border-gray-100">
+            <div class="flex items-center gap-2 cursor-pointer" onclick="navigateTo('dashboard')">
+                <div class="bg-red-600 p-1.5 rounded-lg text-white">
+                    <i data-lucide="trash-2" width="20" height="20"></i>
+                </div>
+                <span class="text-xl font-bold tracking-tight text-gray-900">STEEL (MQTT)</span>
+            </div>
+        </header>
+
+        <main id="main-content" class="flex-1 overflow-y-auto custom-scrollbar bg-gray-50 relative">
+
+            <div id="view-dashboard" class="px-6 pb-6 pt-[60px] fade-in flex flex-col min-h-full">
+
+                <div class="relative mt-4 mb-8 flex flex-col items-center justify-center">
+                    <div class="relative w-48 h-64">
+                        <div id="lid-visual"
+                            class="absolute -top-4 left-1/2 transform -translate-x-1/2 w-52 h-6 bg-gray-800 rounded-t-lg z-10 shadow-lg border-b-4 border-gray-900 transition-transform duration-500 origin-bottom-left">
+                        </div>
+
+                        <div class="w-full h-full bg-gradient-to-br from-gray-700 to-gray-900 rounded-b-3xl shadow-2xl relative overflow-hidden border-x-8 border-gray-800">
+                            <div class="absolute top-10 w-full h-1 bg-gray-800 opacity-50"></div>
+                            <div class="absolute top-20 w-full h-1 bg-gray-800 opacity-50"></div>
+                            <div class="absolute top-30 w-full h-1 bg-gray-800 opacity-50"></div>
+                            <div id="fill-visual"
+                                class="absolute bottom-0 left-0 w-full transition-all duration-1000 ease-out opacity-90 bg-yellow-500"
+                                style="height: 0%;">
+                                <div class="absolute -top-4 left-0 w-full h-4 bg-white opacity-20 animate-wave"></div>
+                            </div>
+                            <div class="absolute top-0 right-4 w-4 h-full bg-white opacity-5 rounded-full transform skew-x-6">
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="absolute top-1/2 left-0 transform -translate-y-1/2 -translate-x-4 bg-white/90 backdrop-blur-sm p-3 rounded-xl shadow-lg border border-gray-100">
+                        <span class="block text-xs text-gray-500 uppercase font-bold">Volume</span>
+                        <span id="fill-text" class="text-3xl font-black text-gray-800">0%</span>
+                    </div>
+                    
+                    <div id="status-badge"
+                        class="mt-6 px-4 py-1.5 rounded-full text-sm font-semibold text-white shadow-md bg-gray-400">
+                        Menghubungkan ke MQTT...
+                    </div>
+                </div>
+
+                <div class="bg-slate-900 text-white rounded-3xl p-6 shadow-xl mb-6 relative overflow-hidden">
+                    <div class="absolute -top-10 -right-10 w-32 h-32 bg-blue-600 rounded-full opacity-20 blur-xl"></div>
+                    <div class="absolute bottom-0 left-0 w-full h-1 bg-gradient-to-r from-blue-500 to-purple-500"></div>
+
+                    <h3 class="text-xs font-bold text-gray-500 mb-3 uppercase tracking-wider">Kontrol Perangkat</h3>
+                    <div class="grid grid-cols-2 gap-3">
+                        <button id="btn-lock" onclick="toggleLock()"
+                            class="py-3 px-4 bg-gray-700 hover:bg-gray-600 text-white rounded-xl flex flex-col items-center justify-center gap-1 font-medium transition-all active:scale-95 duration-300">
+                            <div id="lock-wrapper" class="transition-all duration-300 ease-in-out transform">
+                                <i id="lock-icon" data-lucide="unlock" width="24" height="24"></i>
+                            </div>
+                            <span id="lock-text" class="text-xs mt-1">Terbuka</span>
+                        </button>
+
+                        <button onclick="reconnectMQTT()"
+                            class="py-3 px-4 bg-blue-600 hover:bg-blue-500 text-white rounded-xl flex flex-col items-center justify-center gap-1 font-medium transition-all active:scale-95 shadow-lg shadow-blue-900/50">
+                            <i data-lucide="refresh-cw" width="24" height="24"></i>
+                            <span class="text-xs">Reconnect</span>
+                        </button>
+                    </div>
+
+                    <div class="mt-4 text-[10px] text-gray-500 text-center">
+                        Broker: HiveMQ Cloud (WSS)<br>
+                        Terakhir update: <span id="last-updated">--:--</span>
+                    </div>
+                </div>
+
+                <div class="pt-4 pb-2 text-center opacity-40">
+                    <span class="text-[10px] font-black text-gray-400 tracking-[0.3em]">STEEL IOT 2025</span>
+                </div>
+            </div>
+        </main>
+
+        <div id="sidebar-overlay" onclick="toggleSidebar(false)" class="hidden absolute inset-0 z-50 flex justify-end">
+            <div id="sidebar-backdrop" class="flex-1 bg-black/50 backdrop-blur-sm opacity-0"></div>
+            <div id="sidebar-drawer"
+                class="w-64 bg-white h-full shadow-2xl p-6 flex flex-col transform translate-x-full transition-transform duration-300">
+                <div class="flex items-center gap-2 mb-8">
+                    <span class="text-xl font-bold text-gray-900">MENU</span>
+                </div>
+                <nav class="space-y-4 flex-1">
+                    <div onclick="navigateTo('dashboard'); toggleSidebar(false)"
+                        class="flex items-center gap-3 p-3 rounded-xl cursor-pointer hover:bg-gray-100"><i
+                            data-lucide="layout-dashboard" width="20" height="20"></i> Dashboard</div>
+                </nav>
+            </div>
+        </div>
+
+        <div id="toast" class="toast">Notifikasi</div>
+    </div>
+
+    <script>
+        const mqttHost = "yourmqttbroker.hivemq.cloud"; 
+        const mqttPort = 8884;
+        const mqttClientId = "steel_web_" + new Date().getTime();
+        const mqttUser = "spark";
+        const mqttPass = "Spark2025";
+
+        const TOPIC_DATA = "steel_iot/data";
+        const TOPIC_CONTROL = "steel_iot/control";
+
+        let client;
+        let isConnected = false;
+
+        let state = {
+            fillLevel: 0,
+            batteryLevel: 0,
+            temperature: 0,
+            isLocked: false
+        };
+
+        const els = {
+            visual: document.getElementById('fill-visual'),
+            text: document.getElementById('fill-text'),
+            status: document.getElementById('status-badge'),
+            battery: document.getElementById('battery-text'),
+            temp: document.getElementById('temp-text'),
+            lastUpdated: document.getElementById('last-updated'),
+            btnLock: document.getElementById('btn-lock'),
+            lockText: document.getElementById('lock-text'),
+            lidVisual: document.getElementById('lid-visual'),
+            sidebarOverlay: document.getElementById('sidebar-overlay'),
+            sidebarDrawer: document.getElementById('sidebar-drawer'),
+            toast: document.getElementById('toast'),
+            views: { dashboard: document.getElementById('view-dashboard') }
+        };
+
+        lucide.createIcons();
+
+        function connectMQTT() {
+            showToast("Menghubungkan ke HiveMQ...");
+            
+            client = new Paho.MQTT.Client(mqttHost, mqttPort, mqttClientId);
+
+            client.onConnectionLost = onConnectionLost;
+            client.onMessageArrived = onMessageArrived;
+
+            const options = {
+                useSSL: true,
+                userName: mqttUser,
+                password: mqttPass,
+                onSuccess: onConnect,
+                onFailure: onFailure,
+                keepAliveInterval: 30
+            };
+
+            client.connect(options);
+        }
+
+        function onConnect() {
+            isConnected = true;
+            console.log("MQTT Connected");
+            showToast("Terhubung ke Server!");
+            
+            els.status.textContent = "Online (HiveMQ)";
+            els.status.className = "mt-6 px-4 py-1.5 rounded-full text-sm font-semibold text-white shadow-md bg-blue-500";
+
+            client.subscribe(TOPIC_DATA);
+
+            client.subscribe(TOPIC_CONTROL);
+        }
+
+        function onFailure(message) {
+            console.log("Connection Failed: " + message.errorMessage);
+            isConnected = false;
+            els.status.textContent = "Koneksi Gagal";
+            els.status.className = "mt-6 px-4 py-1.5 rounded-full text-sm font-semibold text-white shadow-md bg-gray-500";
+            showToast("Gagal terhubung. Coba lagi.");
+        }
+
+        function onConnectionLost(responseObject) {
+            if (responseObject.errorCode !== 0) {
+                console.log("Connection Lost: " + responseObject.errorMessage);
+                isConnected = false;
+                els.status.textContent = "Terputus";
+                els.status.className = "mt-6 px-4 py-1.5 rounded-full text-sm font-semibold text-white shadow-md bg-gray-500 animate-pulse";
+            }
+        }
+
+        function onMessageArrived(message) {
+            console.log("Msg arrived on: " + message.destinationName);
+            console.log("Payload: " + message.payloadString);
+            
+            try {
+                const payload = JSON.parse(message.payloadString);
+
+                if (message.destinationName === TOPIC_DATA) {
+                    if(payload.fill !== undefined) state.fillLevel = payload.fill;
+                    if(payload.bat !== undefined) state.batteryLevel = payload.bat;
+                    if(payload.temp !== undefined) state.temperature = payload.temp;
+
+                    if(payload.locked !== undefined) state.isLocked = payload.locked;
+
+                    updateUI();
+                    updateLockUI();
+                } 
+                else if (message.destinationName === TOPIC_CONTROL) {
+                    if(payload.locked !== undefined) {
+                        state.isLocked = payload.locked;
+                        updateLockUI();
+                    }
+                }
+
+            } catch (e) {
+                console.error("Error parsing JSON", e);
+            }
+        }
+
+        function reconnectMQTT() {
+            if(isConnected) {
+                client.disconnect();
+            }
+            setTimeout(connectMQTT, 1000);
+        }
+
+        function updateUI() {
+            els.visual.style.height = `${state.fillLevel}%`;
+            els.text.textContent = `${state.fillLevel}%`;
+
+            let statusText = "Online";
+            let colorClass = "bg-blue-500";
+
+            if (state.fillLevel >= 100) {
+                colorClass = 'bg-red-600 animate-pulse';
+                statusText = 'PENUH (Auto-Lock)';
+                els.visual.className = `absolute bottom-0 left-0 w-full transition-all duration-1000 ease-out opacity-90 bg-red-600`;
+            } else {
+                let visualColor = 'bg-red-500';
+                
+                if (state.fillLevel < 50) {
+                    visualColor = 'bg-emerald-500';
+                    statusText = 'Aman';
+                } else if (state.fillLevel < 80) {
+                    visualColor = 'bg-yellow-500';
+                    statusText = 'Hampir Penuh';
+                } else {
+                    statusText = 'Kritis';
+                }
+
+                els.visual.className = `absolute bottom-0 left-0 w-full transition-all duration-1000 ease-out opacity-90 ${visualColor}`;
+                colorClass = visualColor;
+            }
+
+            if(isConnected) {
+                els.status.className = `mt-6 px-4 py-1.5 rounded-full text-sm font-semibold text-white shadow-md ${colorClass}`;
+                els.status.textContent = `Status: ${statusText}`;
+            }
+
+            els.battery.textContent = state.batteryLevel;
+            els.temp.textContent = state.temperature;
+
+            const now = new Date();
+            els.lastUpdated.textContent = now.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
+        }
+
+        function updateLockUI() {
+            const btn = els.btnLock;
+            const wrapper = document.getElementById('lock-wrapper');
+            const text = els.lockText;
+
+            btn.classList.remove('bg-gray-700', 'bg-red-600', 'bg-green-600', 'hover:bg-gray-600', 'hover:bg-red-500', 'hover:bg-green-500');
+
+            const isFull = state.fillLevel >= 100;
+            const effectiveLock = state.isLocked || isFull;
+
+            wrapper.classList.add('scale-0', 'opacity-0');
+
+            setTimeout(() => {
+                const iconName = effectiveLock ? 'lock' : 'unlock';
+
+                if (effectiveLock) {
+                    btn.classList.add('bg-red-600', 'hover:bg-red-500', 'shadow-lg');
+                    text.textContent = isFull ? "Auto Lock" : "Terkunci";
+                    wrapper.classList.remove('-rotate-12');
+                    els.lidVisual.classList.remove('-rotate-12');
+                } else {
+                    btn.classList.add('bg-green-600', 'hover:bg-green-500', 'shadow-lg');
+                    text.textContent = "Terbuka";
+                    wrapper.classList.add('-rotate-12');
+                    els.lidVisual.classList.add('-rotate-12');
+                }
+
+                wrapper.innerHTML = `<i data-lucide="${iconName}" width="24" height="24"></i>`;
+                lucide.createIcons();
+
+                setTimeout(() => {
+                    wrapper.classList.remove('scale-0', 'opacity-0');
+                }, 50);
+
+            }, 150);
+        }
+
+        function toggleLock() {
+            if (!isConnected) {
+                showToast("Belum terhubung ke MQTT!");
+                return;
+            }
+            if (state.fillLevel >= 100) {
+                showToast("Tong Penuh! Kosongkan dulu.");
+                return;
+            }
+
+            const newStatus = !state.isLocked;
+
+            const payload = JSON.stringify({ locked: newStatus });
+            const message = new Paho.MQTT.Message(payload);
+            message.destinationName = TOPIC_CONTROL;
+            client.send(message);
+
+            showToast("Mengirim perintah...");
+        }
+
+        function showToast(msg) {
+            els.toast.textContent = msg;
+            els.toast.className = "toast show";
+            setTimeout(() => els.toast.className = els.toast.className.replace("show", ""), 3000);
+        }
+
+        window.navigateTo = (view) => {
+            Object.values(els.views).forEach(v => v.classList.add('hidden'));
+            els.views[view].classList.remove('hidden');
+        };
+
+        window.toggleSidebar = (show) => {
+            if (show) { els.sidebarOverlay.classList.remove('hidden'); setTimeout(() => els.sidebarDrawer.classList.remove('translate-x-full'), 10); }
+            else { els.sidebarDrawer.classList.add('translate-x-full'); setTimeout(() => els.sidebarOverlay.classList.add('hidden'), 300); }
+        };
+
+        connectMQTT();
+
+    </script>
+</body>
+</html>
